@@ -1,0 +1,18 @@
+# Local secrets and user-specific settings
+duckcu-image.config.txt
+*.local.txt
+*.secret.*
+
+# Generated images and archives
+AI-Images/
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.zip
+
+# Windows/editor noise
+Thumbs.db
+Desktop.ini
+*.tmp
+*.bak
