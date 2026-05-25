@@ -21,17 +21,17 @@ catch {
     # Older PowerShell hosts may not allow changing console encodings.
 }
 
-$configPath = Join-Path $PSScriptRoot "duckcu-image.config.txt"
+$configPath = Join-Path $PSScriptRoot "ai-image.config.txt"
 
 function Write-DefaultConfig {
     param([string]$Path)
 
     $defaultConfig = @"
-# DuckCU image generator config
+# AI image generator config
 # Fill API_KEY first. Keep it private.
 
 API_KEY=
-BASE_URL=https://43.160.227.47.sslip.io/v1
+BASE_URL=https://api.openai.com/v1
 USER_AGENT=AIImageDesktop/1.0
 MODEL=gpt-image-2
 SIZE=1024x1024
@@ -196,7 +196,7 @@ if (-not (Test-Path $configPath)) {
 $config = Read-SimpleConfig -Path $configPath
 
 $apiKey = Get-Setting -Config $config -Key "API_KEY" -ParameterValue $null -EnvValue $env:OPENAI_API_KEY -DefaultValue $null
-$BaseUrl = Get-Setting -Config $config -Key "BASE_URL" -ParameterValue $BaseUrl -EnvValue $env:OPENAI_BASE_URL -DefaultValue "https://43.160.227.47.sslip.io/v1"
+$BaseUrl = Get-Setting -Config $config -Key "BASE_URL" -ParameterValue $BaseUrl -EnvValue $env:OPENAI_BASE_URL -DefaultValue "https://api.openai.com/v1"
 $userAgent = Get-Setting -Config $config -Key "USER_AGENT" -ParameterValue $null -EnvValue $null -DefaultValue "AIImageDesktop/1.0"
 $Model = Get-Setting -Config $config -Key "MODEL" -ParameterValue $Model -EnvValue $null -DefaultValue "gpt-image-2"
 $Size = Get-Setting -Config $config -Key "SIZE" -ParameterValue $Size -EnvValue $null -DefaultValue "1024x1024"
@@ -226,7 +226,7 @@ if ([string]::IsNullOrWhiteSpace($Prompt)) {
     throw "Image prompt is required."
 }
 
-if ([string]::IsNullOrWhiteSpace($apiKey) -or $apiKey -eq "put-your-duckcu-api-key-here") {
+if ([string]::IsNullOrWhiteSpace($apiKey) -or $apiKey -eq "put-your-api-key-here") {
     Write-Host ""
     Write-Host "API_KEY is not configured." -ForegroundColor Yellow
     Write-Host "Opening config file. Fill API_KEY, save it, then run again." -ForegroundColor Yellow

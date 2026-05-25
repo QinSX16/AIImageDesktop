@@ -1,17 +1,17 @@
 $ErrorActionPreference = "Stop"
 
-$configPath = Join-Path $PSScriptRoot "duckcu-image.config.txt"
+$configPath = Join-Path $PSScriptRoot "ai-image.config.txt"
 
 if (Test-Path $configPath) {
     return
 }
 
 $defaultConfig = @"
-# DuckCU image generator config
+# AI image generator config
 # Fill API_KEY first. Keep it private.
 
 API_KEY=
-BASE_URL=https://43.160.227.47.sslip.io/v1
+BASE_URL=https://api.openai.com/v1
 USER_AGENT=AIImageDesktop/1.0
 MODEL=gpt-image-2
 SIZE=1024x1024

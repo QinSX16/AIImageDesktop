@@ -1,4 +1,4 @@
-DuckCU Image 2 图片生成工具
+AIImageDesktop 使用说明
 
 普通使用方法：
 1. 双击“编辑配置.cmd”，填写 API_KEY 后保存。
@@ -10,7 +10,8 @@ DuckCU Image 2 图片生成工具
 生成完成后，输入 Y 并按 Enter。
 直接按 Enter 会退出。
 
-常用配置在 duckcu-image.config.txt 里修改。
-USER_AGENT 默认已经统一设置，一般不用修改。
-BASE_URL 必须是 https:// 地址，避免把 API_KEY 发到不安全的网站。
+常用配置在 ai-image.config.txt 里修改。
+BASE_URL 必须是 https:// 地址。
+USER_AGENT 默认是 AIImageDesktop/1.0，一般不用修改。
+
 不要把自己的 API_KEY 或填好配置的文件夹发给别人。

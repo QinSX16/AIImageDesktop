@@ -10,10 +10,10 @@ catch {
 
 Set-Location $PSScriptRoot
 
-$generator = Join-Path $PSScriptRoot "duckcu-image.ps1"
+$generator = Join-Path $PSScriptRoot "ai-image.ps1"
 
 if (-not (Test-Path $generator)) {
-    Write-Host "duckcu-image.ps1 was not found." -ForegroundColor Red
+    Write-Host "ai-image.ps1 was not found." -ForegroundColor Red
     Read-Host "Press Enter to close"
     exit 1
 }
