@@ -22,6 +22,9 @@ OUTPUT_PREFIX=image
 OPEN_AFTER_SAVE=true
 SHOW_PROMPT=true
 MAX_DOWNLOAD_MB=100
+DISABLE_KEEP_ALIVE=true
+RETRY_COUNT=2
+RETRY_DELAY_SECONDS=3
 
 # Optional prompt helpers. Leave blank if you do not need them.
 PROMPT_PREFIX=

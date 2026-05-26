@@ -41,6 +41,9 @@ OUTPUT_PREFIX=image
 OPEN_AFTER_SAVE=true
 SHOW_PROMPT=true
 MAX_DOWNLOAD_MB=100
+DISABLE_KEEP_ALIVE=true
+RETRY_COUNT=2
+RETRY_DELAY_SECONDS=3
 ```
 
 参数说明：
@@ -56,6 +59,9 @@ MAX_DOWNLOAD_MB=100
 - `OPEN_AFTER_SAVE`：生成后是否自动打开图片。
 - `SHOW_PROMPT`：生成时是否显示完整提示词。截图求助时可设为 `false`。
 - `MAX_DOWNLOAD_MB`：当接口返回图片 URL 时，允许下载的最大文件大小。
+- `DISABLE_KEEP_ALIVE`：是否禁用 HTTP Keep-Alive。默认 `true`，可减少旧连接复用导致的断开。
+- `RETRY_COUNT`：临时网络错误或 5xx/429 错误时自动重试次数。
+- `RETRY_DELAY_SECONDS`：每次重试前等待的秒数。
 - `PROMPT_PREFIX` / `PROMPT_SUFFIX`：自动加在用户描述前后的提示词，可留空。
 
 ## 示例描述

@@ -48,6 +48,9 @@ OUTPUT_PREFIX=image
 OPEN_AFTER_SAVE=true
 SHOW_PROMPT=true
 MAX_DOWNLOAD_MB=100
+DISABLE_KEEP_ALIVE=true
+RETRY_COUNT=2
+RETRY_DELAY_SECONDS=3
 
 # Optional prompt helpers. Leave blank if you do not need them.
 PROMPT_PREFIX=
@@ -195,6 +198,27 @@ function Sanitize-FileNamePart {
     return $result
 }
 
+function Test-TransientError {
+    param(
+        [string]$ErrorText,
+        [object]$Exception
+    )
+
+    if ($ErrorText -match "underlying connection was closed|unexpected error occurred on a send|Could not create SSL/TLS secure channel|timed out|timeout|connection was reset|connection was aborted|temporarily unavailable") {
+        return $true
+    }
+
+    $response = $Exception.Response
+    if ($response -and $response.StatusCode) {
+        $statusCode = [int]$response.StatusCode
+        if ($statusCode -eq 408 -or $statusCode -eq 409 -or $statusCode -eq 425 -or $statusCode -eq 429 -or $statusCode -ge 500) {
+            return $true
+        }
+    }
+
+    return $false
+}
+
 if (-not (Test-Path $configPath)) {
     Write-DefaultConfig -Path $configPath
 }
@@ -215,6 +239,9 @@ $promptSuffix = Get-Setting -Config $config -Key "PROMPT_SUFFIX" -ParameterValue
 $openAfterSave = Convert-ToBool -Value (Get-Setting -Config $config -Key "OPEN_AFTER_SAVE" -ParameterValue $null -EnvValue $null -DefaultValue "true") -DefaultValue $true
 $showPrompt = Convert-ToBool -Value (Get-Setting -Config $config -Key "SHOW_PROMPT" -ParameterValue $null -EnvValue $null -DefaultValue "true") -DefaultValue $true
 $maxDownloadMbText = Get-Setting -Config $config -Key "MAX_DOWNLOAD_MB" -ParameterValue $null -EnvValue $null -DefaultValue "100"
+$disableKeepAlive = Convert-ToBool -Value (Get-Setting -Config $config -Key "DISABLE_KEEP_ALIVE" -ParameterValue $null -EnvValue $null -DefaultValue "true") -DefaultValue $true
+$retryCountText = Get-Setting -Config $config -Key "RETRY_COUNT" -ParameterValue $null -EnvValue $null -DefaultValue "2"
+$retryDelaySecondsText = Get-Setting -Config $config -Key "RETRY_DELAY_SECONDS" -ParameterValue $null -EnvValue $null -DefaultValue "3"
 
 if ([string]::IsNullOrWhiteSpace($Prompt)) {
     Write-Host ""
@@ -267,6 +294,26 @@ if (-not [int]::TryParse($maxDownloadMbText, [ref]$maxDownloadMb) -or $maxDownlo
         return
     }
     throw "Invalid MAX_DOWNLOAD_MB '$maxDownloadMbText'. Use a positive number."
+}
+
+[int]$retryCount = 2
+if (-not [int]::TryParse($retryCountText, [ref]$retryCount) -or $retryCount -lt 0) {
+    Write-Host "Invalid RETRY_COUNT '$retryCountText'. Use 0 or a positive number." -ForegroundColor Yellow
+    if ($Interactive) {
+        Start-Process notepad.exe $configPath
+        return
+    }
+    throw "Invalid RETRY_COUNT '$retryCountText'. Use 0 or a positive number."
+}
+
+[int]$retryDelaySeconds = 3
+if (-not [int]::TryParse($retryDelaySecondsText, [ref]$retryDelaySeconds) -or $retryDelaySeconds -lt 0) {
+    Write-Host "Invalid RETRY_DELAY_SECONDS '$retryDelaySecondsText'. Use 0 or a positive number." -ForegroundColor Yellow
+    if ($Interactive) {
+        Start-Process notepad.exe $configPath
+        return
+    }
+    throw "Invalid RETRY_DELAY_SECONDS '$retryDelaySecondsText'. Use 0 or a positive number."
 }
 
 $allowedSizes = @("1024x1024", "1536x1024", "1024x1536", "2048x2048", "2048x1152", "3840x2160", "2160x3840")
@@ -342,6 +389,8 @@ Write-Host "Model: $Model" -ForegroundColor DarkGray
 Write-Host "Size: $Size" -ForegroundColor DarkGray
 Write-Host "Quality: $Quality" -ForegroundColor DarkGray
 Write-Host "User-Agent: $userAgent" -ForegroundColor DarkGray
+Write-Host "Disable Keep-Alive: $disableKeepAlive" -ForegroundColor DarkGray
+Write-Host "Retries: $retryCount" -ForegroundColor DarkGray
 if ($showPrompt) {
     Write-Host "Prompt: $finalPrompt" -ForegroundColor DarkGray
 }
@@ -351,22 +400,64 @@ else {
 
 $bodyBytes = [System.Text.Encoding]::UTF8.GetBytes($body)
 
-try {
-    $response = Invoke-RestMethod `
-        -Uri "$BaseUrl/images/generations" `
-        -Method Post `
-        -Headers $headers `
-        -Body $bodyBytes `
-        -UserAgent $userAgent `
-        -TimeoutSec 300
+$response = $null
+$lastError = $null
+$maxAttempts = $retryCount + 1
+
+for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
+    if ($maxAttempts -gt 1) {
+        Write-Host "Attempt $attempt of $maxAttempts..." -ForegroundColor DarkGray
+    }
+
+    try {
+        $requestArgs = @{
+            Uri        = "$BaseUrl/images/generations"
+            Method     = "Post"
+            Headers    = $headers
+            Body       = $bodyBytes
+            UserAgent  = $userAgent
+            TimeoutSec = 300
+        }
+
+        if ($disableKeepAlive) {
+            $requestArgs.DisableKeepAlive = $true
+        }
+
+        $response = Invoke-RestMethod @requestArgs
+        $lastError = $null
+        break
+    }
+    catch {
+        $lastError = $_
+        $errorText = $_.ErrorDetails.Message
+        if ([string]::IsNullOrWhiteSpace($errorText)) {
+            $errorText = $_.Exception.Message
+        }
+
+        $isTransient = Test-TransientError -ErrorText $errorText -Exception $_.Exception
+
+        if ($attempt -lt $maxAttempts -and $isTransient) {
+            Write-Host "Temporary connection/API error. Retrying in $retryDelaySeconds second(s)..." -ForegroundColor Yellow
+            if (-not [string]::IsNullOrWhiteSpace($errorText)) {
+                Write-Host $errorText -ForegroundColor DarkGray
+            }
+            if ($retryDelaySeconds -gt 0) {
+                Start-Sleep -Seconds $retryDelaySeconds
+            }
+            continue
+        }
+
+        break
+    }
 }
-catch {
+
+if ($lastError) {
     Write-Host ""
     Write-Host "Request failed." -ForegroundColor Red
 
-    $errorText = $_.ErrorDetails.Message
+    $errorText = $lastError.ErrorDetails.Message
     if ([string]::IsNullOrWhiteSpace($errorText)) {
-        $errorText = $_.Exception.Message
+        $errorText = $lastError.Exception.Message
     }
 
     $handled = $false
