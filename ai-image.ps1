@@ -16,6 +16,12 @@ try {
     [Console]::InputEncoding = [System.Text.Encoding]::UTF8
     [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
     $OutputEncoding = [System.Text.Encoding]::UTF8
+
+    $tlsProtocols = [Net.SecurityProtocolType]::Tls12
+    if ([Enum]::GetNames([Net.SecurityProtocolType]) -contains "Tls13") {
+        $tlsProtocols = $tlsProtocols -bor [Net.SecurityProtocolType]::Tls13
+    }
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor $tlsProtocols
 }
 catch {
     # Older PowerShell hosts may not allow changing console encodings.
@@ -331,6 +337,7 @@ $body = @{
 
 Write-Host ""
 Write-Host "Generating image..." -ForegroundColor Cyan
+Write-Host "Base URL: $BaseUrl" -ForegroundColor DarkGray
 Write-Host "Model: $Model" -ForegroundColor DarkGray
 Write-Host "Size: $Size" -ForegroundColor DarkGray
 Write-Host "Quality: $Quality" -ForegroundColor DarkGray
@@ -383,6 +390,13 @@ catch {
         catch {
             # Fall back to plain error text below.
         }
+    }
+
+    if (-not $handled -and $errorText -match "underlying connection was closed|unexpected error occurred on a send|Could not create SSL/TLS secure channel") {
+        Write-Host "The HTTPS connection failed before the API returned a response." -ForegroundColor Yellow
+        Write-Host "Check BASE_URL, network/proxy, system time, and whether the API server certificate is valid." -ForegroundColor Yellow
+        Write-Host "This tool now forces TLS 1.2 when running under Windows PowerShell." -ForegroundColor DarkGray
+        $handled = $true
     }
 
     if (-not $handled -and -not [string]::IsNullOrWhiteSpace($errorText)) {
