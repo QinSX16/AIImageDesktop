@@ -86,6 +86,18 @@ A photorealistic female knight riding a black horse through a forest, cinematic 
 4. 检查当前模型名是否正确，例如 `gpt-image-2`。
 5. 如果提示 `moderation_blocked`，说明描述被安全审核拒绝，请改成非性感、非暴力、非违规的描述。
 
+工具会尽量把常见错误翻译成更容易理解的提示：
+
+- `401` / `invalid_api_key`：API Key 错误或过期。
+- `403`：余额、权限、分组或图片生成权限不足。
+- `404`：`BASE_URL` 或 `/v1/images/generations` 端点不支持。
+- `model_not_found`：模型名不正确或没有模型权限。
+- `400`：尺寸、质量、格式等请求参数不被支持。
+- `408` / `timeout`：图片生成耗时太长，建议降低尺寸或质量。
+- `429`：限流、余额不足或额度不足。
+- `5xx`：服务商或上游 API 临时故障。
+- `SSL/TLS` / connection closed：网络、代理、证书或长连接断开问题。
+
 ## Git 注意事项
 
 - `ai-image.config.txt` 已在 `.gitignore` 中排除，不应该提交。

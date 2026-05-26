@@ -219,6 +219,170 @@ function Test-TransientError {
     return $false
 }
 
+function Get-RequestErrorInfo {
+    param(
+        [string]$ErrorText,
+        [object]$Exception
+    )
+
+    $statusCode = $null
+    $statusDescription = $null
+    if ($Exception -and $Exception.Response) {
+        try {
+            $statusCode = [int]$Exception.Response.StatusCode
+            $statusDescription = $Exception.Response.StatusDescription
+        }
+        catch {
+        }
+    }
+
+    $code = $null
+    $message = $null
+    $type = $null
+
+    if (-not [string]::IsNullOrWhiteSpace($ErrorText)) {
+        try {
+            $errorJson = $ErrorText | ConvertFrom-Json
+            if ($errorJson.error) {
+                $code = $errorJson.error.code
+                $message = $errorJson.error.message
+                $type = $errorJson.error.type
+            }
+            else {
+                $code = $errorJson.code
+                $message = $errorJson.message
+                $type = $errorJson.type
+            }
+        }
+        catch {
+            $message = $ErrorText
+        }
+    }
+
+    if ([string]::IsNullOrWhiteSpace($message) -and $Exception) {
+        $message = $Exception.Message
+    }
+
+    [pscustomobject]@{
+        StatusCode        = $statusCode
+        StatusDescription = $statusDescription
+        Code              = $code
+        Type              = $type
+        Message           = $message
+        Raw               = $ErrorText
+    }
+}
+
+function Write-FriendlyRequestError {
+    param(
+        [object]$Info,
+        [string]$BaseUrl,
+        [string]$Model,
+        [string]$Size,
+        [string]$Quality
+    )
+
+    $text = "$($Info.Code) $($Info.Type) $($Info.Message)"
+    $statusCode = $Info.StatusCode
+
+    if ($statusCode) {
+        Write-Host "HTTP status: $statusCode $($Info.StatusDescription)" -ForegroundColor DarkGray
+    }
+    if (-not [string]::IsNullOrWhiteSpace($Info.Code)) {
+        Write-Host "Error code: $($Info.Code)" -ForegroundColor DarkGray
+    }
+
+    if ($Info.Code -eq "moderation_blocked" -or $text -match "safety|moderation|policy|sexual") {
+        Write-Host "Cause: the prompt was blocked by the image safety system." -ForegroundColor Yellow
+        Write-Host "Try: use a non-sexual, non-violent, policy-safe description. Avoid nudity, minors, gore, and suggestive wording." -ForegroundColor Yellow
+        Write-Host "Example: A realistic beach vacation portrait of an adult woman in a modest summer dress, natural lifestyle photography, non-suggestive, no nudity, no text, no watermark." -ForegroundColor DarkGray
+        return $true
+    }
+
+    if ($statusCode -eq 401 -or $Info.Code -match "invalid_api_key|unauthorized|authentication" -or $text -match "api key|apikey|unauthorized|authentication") {
+        Write-Host "Cause: API_KEY is missing, invalid, expired, or rejected by the provider." -ForegroundColor Yellow
+        Write-Host "Try: open the config file and check API_KEY. Remove extra spaces, quotes, or line breaks." -ForegroundColor Yellow
+        return $true
+    }
+
+    if ($statusCode -eq 403 -or $text -match "forbidden|permission|not allowed|access denied|account|billing|quota|balance|insufficient") {
+        Write-Host "Cause: the account/key lacks permission, balance, quota, or image generation access." -ForegroundColor Yellow
+        Write-Host "Try: check provider balance, group permissions, image generation switch, and whether this key belongs to the right group." -ForegroundColor Yellow
+        return $true
+    }
+
+    if ($statusCode -eq 404 -or $text -match "not found|no such endpoint|unknown url|unsupported endpoint") {
+        Write-Host "Cause: BASE_URL or endpoint does not support image generation." -ForegroundColor Yellow
+        Write-Host "Request URL: $BaseUrl/images/generations" -ForegroundColor DarkGray
+        Write-Host "Try: make sure BASE_URL is the provider's /v1 address and that /v1/images/generations is supported." -ForegroundColor Yellow
+        return $true
+    }
+
+    if ($text -match "model.*not.*found|model_not_found|unknown model|invalid model|does not exist") {
+        Write-Host "Cause: the model name is unavailable or this key has no access to it." -ForegroundColor Yellow
+        Write-Host "Current model: $Model" -ForegroundColor DarkGray
+        Write-Host "Try: confirm the exact model ID in the provider dashboard, for example gpt-image-2." -ForegroundColor Yellow
+        return $true
+    }
+
+    if ($statusCode -eq 400 -or $Info.Code -match "invalid_request|invalid_value|bad_request" -or $text -match "invalid|unsupported|bad request") {
+        Write-Host "Cause: one or more request parameters are not accepted." -ForegroundColor Yellow
+        Write-Host "Current parameters: model=$Model, size=$Size, quality=$Quality" -ForegroundColor DarkGray
+        Write-Host "Try: use SIZE=1024x1024 and QUALITY=medium first, then check whether the model supports your parameters." -ForegroundColor Yellow
+        return $true
+    }
+
+    if ($statusCode -eq 408 -or $text -match "timed out|timeout|operation has timed out") {
+        Write-Host "Cause: request timed out, often due to complex prompts, large size, or high quality." -ForegroundColor Yellow
+        Write-Host "Try: lower to SIZE=1024x1024 and QUALITY=medium, or increase RETRY_COUNT." -ForegroundColor Yellow
+        return $true
+    }
+
+    if ($statusCode -eq 429 -or $text -match "rate limit|too many requests|quota|insufficient_quota") {
+        Write-Host "Cause: rate limit, quota exhaustion, or provider throttling." -ForegroundColor Yellow
+        Write-Host "Try: wait and retry, check balance/quota, and reduce request frequency." -ForegroundColor Yellow
+        return $true
+    }
+
+    if ($statusCode -ge 500 -and $statusCode -le 599) {
+        Write-Host "Cause: provider or upstream API temporary failure." -ForegroundColor Yellow
+        Write-Host "Try: retry later, check provider status, or switch BASE_URL." -ForegroundColor Yellow
+        return $true
+    }
+
+    if ($text -match "underlying connection was closed|unexpected error occurred on a send|Could not create SSL/TLS secure channel") {
+        Write-Host "Cause: HTTPS/TLS connection was interrupted before the API returned a response." -ForegroundColor Yellow
+        Write-Host "Try: check network/proxy/system time/certificates. For complex images, lower size/quality. TLS 1.2, Disable Keep-Alive, and retries are enabled by default." -ForegroundColor Yellow
+        return $true
+    }
+
+    if ($text -match "could not resolve|no such host|name resolution|dns") {
+        Write-Host "Cause: DNS lookup failed. The API host could not be resolved." -ForegroundColor Yellow
+        Write-Host "Try: check BASE_URL, DNS, network, and proxy settings." -ForegroundColor Yellow
+        return $true
+    }
+
+    if ($text -match "connection refused|actively refused") {
+        Write-Host "Cause: the server refused the connection." -ForegroundColor Yellow
+        Write-Host "Try: confirm BASE_URL is a reachable https://.../v1 address." -ForegroundColor Yellow
+        return $true
+    }
+
+    if ($text -match "certificate|cert|trust|ssl") {
+        Write-Host "Cause: HTTPS certificate validation failed." -ForegroundColor Yellow
+        Write-Host "Try: check system time, certificate trust, or use the provider's official domain." -ForegroundColor Yellow
+        return $true
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($Info.Message)) {
+        Write-Host "API response:" -ForegroundColor Yellow
+        Write-Host $Info.Message
+        return $true
+    }
+
+    return $false
+}
+
 if (-not (Test-Path $configPath)) {
     Write-DefaultConfig -Path $configPath
 }
@@ -460,35 +624,8 @@ if ($lastError) {
         $errorText = $lastError.Exception.Message
     }
 
-    $handled = $false
-    if (-not [string]::IsNullOrWhiteSpace($errorText)) {
-        try {
-            $errorJson = $errorText | ConvertFrom-Json
-            $code = $errorJson.error.code
-            $message = $errorJson.error.message
-
-            if ($code -eq "moderation_blocked") {
-                Write-Host "The prompt was blocked by the image safety system." -ForegroundColor Yellow
-                Write-Host "Try a safer, non-sexual description. For example:" -ForegroundColor Yellow
-                Write-Host "A realistic beach vacation portrait of an adult woman in a modest summer dress, sitting on a lounge chair under warm sunlight, natural lifestyle photography, non-suggestive, no nudity, no text, no watermark." -ForegroundColor DarkGray
-                $handled = $true
-            }
-            elseif (-not [string]::IsNullOrWhiteSpace($message)) {
-                Write-Host $message
-                $handled = $true
-            }
-        }
-        catch {
-            # Fall back to plain error text below.
-        }
-    }
-
-    if (-not $handled -and $errorText -match "underlying connection was closed|unexpected error occurred on a send|Could not create SSL/TLS secure channel") {
-        Write-Host "The HTTPS connection failed before the API returned a response." -ForegroundColor Yellow
-        Write-Host "Check BASE_URL, network/proxy, system time, and whether the API server certificate is valid." -ForegroundColor Yellow
-        Write-Host "This tool now forces TLS 1.2 when running under Windows PowerShell." -ForegroundColor DarkGray
-        $handled = $true
-    }
+    $errorInfo = Get-RequestErrorInfo -ErrorText $errorText -Exception $lastError.Exception
+    $handled = Write-FriendlyRequestError -Info $errorInfo -BaseUrl $BaseUrl -Model $Model -Size $Size -Quality $Quality
 
     if (-not $handled -and -not [string]::IsNullOrWhiteSpace($errorText)) {
         Write-Host $errorText
@@ -501,27 +638,60 @@ if ($lastError) {
     exit 1
 }
 
+if (-not $response -or -not $response.data -or $response.data.Count -lt 1) {
+    Write-Host ""
+    Write-Host "Request succeeded, but the response did not contain image data." -ForegroundColor Red
+    Write-Host "Cause: the provider returned a non-compatible response or no image data." -ForegroundColor Yellow
+    Write-Host "Try: confirm the provider supports /v1/images/generations, then send the response below to the provider." -ForegroundColor Yellow
+    Write-Host ($response | ConvertTo-Json -Depth 10)
+    if ($Interactive) {
+        return
+    }
+    exit 1
+}
+
 $item = $response.data[0]
 $b64 = $item.b64_json
 $url = $item.url
 
-if (-not [string]::IsNullOrWhiteSpace($b64)) {
-    [IO.File]::WriteAllBytes($Out, [Convert]::FromBase64String($b64))
-}
-elseif (-not [string]::IsNullOrWhiteSpace($url)) {
-    Test-HttpsUrl -Value $url -Name "response image URL"
-    Invoke-WebRequest -Uri $url -OutFile $Out -UserAgent $userAgent -TimeoutSec 300
+try {
+    if (-not [string]::IsNullOrWhiteSpace($b64)) {
+        [IO.File]::WriteAllBytes($Out, [Convert]::FromBase64String($b64))
+    }
+    elseif (-not [string]::IsNullOrWhiteSpace($url)) {
+        Test-HttpsUrl -Value $url -Name "response image URL"
+        Invoke-WebRequest -Uri $url -OutFile $Out -UserAgent $userAgent -TimeoutSec 300
 
-    $maxBytes = [int64]$maxDownloadMb * 1MB
-    $downloadedFile = Get-Item -LiteralPath $Out
-    if ($downloadedFile.Length -gt $maxBytes) {
-        Remove-Item -LiteralPath $Out -Force
-        throw "Downloaded image exceeded MAX_DOWNLOAD_MB ($maxDownloadMb MB)."
+        $maxBytes = [int64]$maxDownloadMb * 1MB
+        $downloadedFile = Get-Item -LiteralPath $Out
+        if ($downloadedFile.Length -gt $maxBytes) {
+            Remove-Item -LiteralPath $Out -Force
+            throw "Downloaded image exceeded MAX_DOWNLOAD_MB ($maxDownloadMb MB)."
+        }
+    }
+    else {
+        Write-Host ""
+        Write-Host "Request succeeded, but no image payload was found." -ForegroundColor Red
+        Write-Host "Cause: the response does not contain data[0].b64_json or data[0].url." -ForegroundColor Yellow
+        Write-Host "Try: confirm the provider returns an OpenAI-compatible Images API response." -ForegroundColor Yellow
+        Write-Host ($response | ConvertTo-Json -Depth 10)
+        if ($Interactive) {
+            return
+        }
+        exit 1
     }
 }
-else {
-    Write-Host ($response | ConvertTo-Json -Depth 10)
-    throw "The response did not contain data[0].b64_json or data[0].url."
+catch {
+    Write-Host ""
+    Write-Host "Image save failed." -ForegroundColor Red
+    Write-Host "Cause: the image was generated, but saving or downloading it locally failed." -ForegroundColor Yellow
+    Write-Host "Output path: $Out" -ForegroundColor DarkGray
+    Write-Host "Try: check OUTPUT_DIR permissions, disk space, or switch the output directory to Desktop." -ForegroundColor Yellow
+    Write-Host $_.Exception.Message
+    if ($Interactive) {
+        return
+    }
+    exit 1
 }
 
 Write-Host ""
